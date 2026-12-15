@@ -10,7 +10,7 @@ Home Assistant setup and backup instructions
 
 1. Run `docker compose up -d`.
 
-1. Follow instructions at https://github.com/TyHil/cloudflared to set up Cloudflared. In Home Assistant under Settings > System > Network > HTTP server > Reverse proxy turn on "Trust X-Forwarded-For" and add a trusted proxy set to 172.20.0.2, matching the Cloudflared Docker Compose pinned IP. Restart Home Assistant as instructed.
+1. Set up [Tailscale](https://tailscale.com/), tag your server `home-server` under Access controls > Definitions > Tags, create a Home Assistant service under Network > Services, and approve your service for that tag under Access controls > Policies > Auto approvers. Then run `sudo tailscale up --advertise-tags=tag:home-server` and `sudo tailscale serve --service=svc:home-assistant --https=443 http://localhost:8123`. In Home Assistant under Settings > System > Network > HTTP server > Reverse proxy turn on "Trust X-Forwarded-For" and add a trusted proxy set to 127.0.0.1. Restart Home Assistant as instructed.
 
 ## Backup
 
@@ -40,7 +40,7 @@ Home Assistant setup and backup instructions
 
 1. Run `docker compose restart homeassistant` to restart Home Assistant.
 
-1. Set up [Tailscale](https://tailscale.com/) and add your local server's ssh keys to your remote server.
+1. Add your local server's ssh keys to your remote server.
 
 1. Setup `./backup_script.sh`.
 
