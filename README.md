@@ -55,3 +55,11 @@ Home Assistant setup and backup instructions
 1. Update paths and add the contents of `example.bash_aliases` to your `~/.bash_aliases` or run `cp example.bash_aliases ~/.bash_aliases`.
 
 1. Finally run `source ~/.bash_aliases`, check the next backup time with `home-assistant-backup status`, and backup now with `home-assistant-backup backup`.
+
+## ESPHome
+
+1. Run `cp .env.example .env` and fill in `ESPHOME_PASSWORD`.
+
+1. Run `docker compose up -d` and visit http://localhost:6052.
+
+1. Under Settings, enable "Expert Mode" then disable the new option at the bottom, "Save version history". Finally, run `sudo rm -rf esphome/.git`.

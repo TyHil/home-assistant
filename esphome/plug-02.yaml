@@ -1,0 +1,10 @@
+substitutions:
+  name: "plug-02"
+  friendly_name: "LED Strip"
+
+packages:
+  plug: !include common/smart-plug-c5.yaml
+
+api:
+  encryption:
+    key: !secret plug_02_api_key

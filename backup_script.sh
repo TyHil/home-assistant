@@ -5,6 +5,8 @@ set -euo pipefail
 ## Home Assistant
 APP_PATH="/home/tyler-hill/home-assistant"
 HOME_ASSISTANT_BACKUP_PATH="$APP_PATH/config/backups"
+ESPHOME_ENV_FILE="$APP_PATH/.env"
+ESPHOME_SECRETS_FILE="$APP_PATH/esphome/secrets.yaml"
 
 ## Script environment variables
 ENV_FILE="$APP_PATH/.env.backup"
@@ -32,6 +34,10 @@ fi
 ## Copy to backup path
 cp -a "$HOME_ASSISTANT_BACKUP_PATH/." "$BACKUP_PATH"
 
+## Copy ESPHome environment variables and secrets
+cp "$ESPHOME_ENV_FILE" "$BACKUP_PATH"
+cp "$ESPHOME_SECRETS_FILE" "$BACKUP_PATH"
+
 ## Send heartbeat
 if [ -n "${KUMA_PUSH_URL_LOCAL:-}" ]; then
   curl -fsS -m 10 --retry 3 -G "$KUMA_PUSH_URL_LOCAL" --data-urlencode "status=${KUMA_STATUS_LOCAL:-up}" --data-urlencode "msg=${KUMA_MSG_LOCAL:-OK}" > /dev/null
@@ -43,6 +49,10 @@ ssh "$REMOTE_HOST" "mkdir -p '$REMOTE_BACKUP_PATH'"
 
 ## Copy to backup path
 scp -r -q "$HOME_ASSISTANT_BACKUP_PATH/." "$REMOTE_HOST:$REMOTE_BACKUP_PATH/"
+
+## Copy ESPHome environment variables and secrets
+scp -q "$ESPHOME_ENV_FILE" "$REMOTE_HOST:$REMOTE_BACKUP_PATH/"
+scp -q "$ESPHOME_SECRETS_FILE" "$REMOTE_HOST:$REMOTE_BACKUP_PATH/"
 
 ## Send heartbeat
 if [ -n "${KUMA_PUSH_URL_REMOTE:-}" ]; then

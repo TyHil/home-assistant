@@ -1,0 +1,10 @@
+substitutions:
+  name: "plug-01"
+  friendly_name: "Bedside Lamp"
+
+packages:
+  plug: !include common/smart-plug-c5.yaml
+
+api:
+  encryption:
+    key: !secret plug_01_api_key

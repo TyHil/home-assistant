@@ -9,7 +9,7 @@ services:
       - /etc/localtime:/etc/localtime:ro
       # Needed for Bluetooth, removed for security
       #- /run/dbus:/run/dbus:ro
-    restart: unless-stopped
+    restart: always
     stop_grace_period: 60s
     # Needed for Bluetooth, removed for security
     #privileged: true
@@ -22,3 +22,19 @@ services:
       retries: 3
       start_period: 10s
       timeout: 5s
+
+  esphome:
+    container_name: esphome
+    image: ghcr.io/esphome/esphome
+    volumes:
+      - ./esphome:/config
+      - /etc/localtime:/etc/localtime:ro
+    restart: unless-stopped
+    # Needed for USB flashing, removed for security
+    #privileged: true
+    network_mode: host
+    environment:
+      - ESPHOME_USERNAME=${ESPHOME_USERNAME}
+      - ESPHOME_PASSWORD=${ESPHOME_PASSWORD}
+    profiles:
+      - enable-esphome

@@ -3,3 +3,6 @@ config
 
 # Backup
 .env.backup
+
+# ESPHome
+.env
