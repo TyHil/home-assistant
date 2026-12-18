@@ -19,6 +19,26 @@ BACKUP_PATH="$DRIVE_PATH/home-assistant-backup"
 REMOTE_HOST="tyler-hill@tyler-hill-mimi-laptop.reedfish-triceratops.ts.net"
 REMOTE_BACKUP_PATH="/home/tyler-hill/home-assistant-backup"
 
+# Pruning
+BACKUP_KEEP_COUNT=3
+
+prune_backups() {
+  local backup_path=$1
+  local keep_count=$2
+  local filename
+  local -a backups=()
+
+  while IFS= read -r filename; do
+    if [[ "$filename" =~ ^Automatic_backup_[0-9]+\.[0-9]+\.[0-9]+_[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}\.[0-9]{2}_[[:alnum:]]+\.tar$ ]]; then
+      backups+=("$filename")
+    fi
+  done < <(find "$backup_path" -maxdepth 1 -type f -name 'Automatic_backup_*.tar' -printf '%f\n' | sort -t_ -k4,6)
+
+  for ((index = 0; index < ${#backups[@]} - keep_count; index++)); do
+    rm -- "$backup_path/${backups[index]}"
+  done
+}
+
 # Load script environment variables if file exists
 if [ -f "$ENV_FILE" ]; then
   source "$ENV_FILE"
@@ -38,6 +58,9 @@ cp -a "$HOME_ASSISTANT_BACKUP_PATH/." "$BACKUP_PATH"
 cp "$ESPHOME_ENV_FILE" "$BACKUP_PATH"
 cp "$ESPHOME_SECRETS_FILE" "$BACKUP_PATH"
 
+## Keep only the most recent Home Assistant backups
+prune_backups "$BACKUP_PATH" "$BACKUP_KEEP_COUNT"
+
 ## Send heartbeat
 if [ -n "${KUMA_PUSH_URL_LOCAL:-}" ]; then
   curl -fsS -m 10 --retry 3 -G "$KUMA_PUSH_URL_LOCAL" --data-urlencode "status=${KUMA_STATUS_LOCAL:-up}" --data-urlencode "msg=${KUMA_MSG_LOCAL:-OK}" > /dev/null
@@ -53,6 +76,12 @@ scp -r -q "$HOME_ASSISTANT_BACKUP_PATH/." "$REMOTE_HOST:$REMOTE_BACKUP_PATH/"
 ## Copy ESPHome environment variables and secrets
 scp -q "$ESPHOME_ENV_FILE" "$REMOTE_HOST:$REMOTE_BACKUP_PATH/"
 scp -q "$ESPHOME_SECRETS_FILE" "$REMOTE_HOST:$REMOTE_BACKUP_PATH/"
+
+## Keep only the most recent Home Assistant backups
+ssh "$REMOTE_HOST" "bash -s -- '$REMOTE_BACKUP_PATH' '$BACKUP_KEEP_COUNT'" < <(
+  declare -f prune_backups
+  printf '%s\n' 'prune_backups "$1" "$2"'
+)
 
 ## Send heartbeat
 if [ -n "${KUMA_PUSH_URL_REMOTE:-}" ]; then
