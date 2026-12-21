@@ -1,10 +1,11 @@
 substitutions:
   name: t-watch
   friendly_name: T-Watch 2020 V2
-  switch_1_entity: "switch.bedroom_bedside_lamp_switch"
-  switch_1_label: "LAMP"
-  switch_2_entity: "switch.bedroom_led_strip_switch"
-  switch_2_label: "LED STRIP"
+  switch_1_entity: "switch.living_room_interrogation_lamp_switch"
+  # Comma-separated C string literals, one per line on the button.
+  switch_1_label: '"Interrogation", "Lamp"'
+  switch_2_entity: "switch.living_room_paper_lamp_switch"
+  switch_2_label: '"Paper", "Lamp"'
   screen_timeout: 60s
   # DRV2605 library effect: 1 strong click, 14 strong buzz, 47 buzz.
   haptic_effect: "1"
@@ -188,16 +189,21 @@ display:
     lambda: |-
       // Software rotation keeps the working hardware transform/offset; 270 CW = 90 CCW.
       it.set_rotation(display::DISPLAY_ROTATION_270_DEGREES);
-      auto draw_button = [&](int x, const std::string &state, const char *label) {
+      auto draw_button = [&](int x, const std::string &state, std::initializer_list<const char *> lines) {
         const bool on = state == "on";
         const bool known = on || state == "off";
         it.filled_rectangle(x, 60, 105, 150, on ? Color(0, 135, 95) : Color(76, 52, 62));
-        it.print(x + 52, 105, id(ui_body), Color::WHITE, TextAlign::CENTER, label);
+        const int line_height = 22;
+        int y = 105 - (int(lines.size()) - 1) * line_height / 2;
+        for (const char *line : lines) {
+          it.print(x + 52, y, id(ui_body), Color::WHITE, TextAlign::CENTER, line);
+          y += line_height;
+        }
         it.print(x + 52, 155, id(ui_title), Color::WHITE, TextAlign::CENTER, known ? (on ? "ON" : "OFF") : "...");
       };
 
       it.fill(Color(12, 17, 22));
-      it.print(10, 30, id(ui_title), Color::WHITE, TextAlign::CENTER_LEFT, "T-WATCH");
+      it.print(10, 30, id(ui_title), Color::WHITE, TextAlign::CENTER_LEFT, "Controls");
       const float battery = id(battery_level).state;
       if (std::isnan(battery)) {
         it.print(230, 30, id(ui_body), Color(165, 180, 190), TextAlign::CENTER_RIGHT, "--%");
@@ -205,8 +211,8 @@ display:
         it.printf(230, 30, id(ui_body), Color(165, 180, 190), TextAlign::CENTER_RIGHT, "%.0f%%", battery);
       }
 
-      draw_button(10, id(switch_1_state).state, "${switch_1_label}");
-      draw_button(125, id(switch_2_state).state, "${switch_2_label}");
+      draw_button(10, id(switch_1_state).state, {${switch_1_label}});
+      draw_button(125, id(switch_2_state).state, {${switch_2_label}});
 
 touchscreen:
   - platform: ft63x6
