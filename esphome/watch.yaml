@@ -1,0 +1,275 @@
+substitutions:
+  name: t-watch
+  friendly_name: T-Watch 2020 V2
+  switch_1_entity: "switch.bedroom_bedside_lamp_switch"
+  switch_1_label: "LAMP"
+  switch_2_entity: "switch.bedroom_led_strip_switch"
+  switch_2_label: "LED STRIP"
+  screen_timeout: 60s
+  # DRV2605 library effect: 1 strong click, 14 strong buzz, 47 buzz.
+  haptic_effect: "1"
+
+esphome:
+  name: ${name}
+  name_add_mac_suffix: false
+  friendly_name: ${friendly_name}
+  on_boot:
+    # After the I2C buses (1000) but before the display and touchscreen set up.
+    priority: 900
+    then:
+      - script.execute: screen_timeout
+      - lambda: |-
+          // AXP202 register 0x12 bits: 0 EXTEN (touch reset), 1 DCDC3 (ESP32 core), 2 LDO2 (backlight), 6 LDO3 (display + touch).
+          auto ctl = id(axp202).read_byte(0x12);
+          if (!ctl.has_value()) {
+            ESP_LOGE("axp202", "AXP202 not responding on I2C 0x35");
+            return;
+          }
+          ESP_LOGI("axp202", "Power output register before: 0x%02X", *ctl);
+          auto ldo24 = id(axp202).read_byte(0x28).value_or(0);
+          id(axp202).write_byte(0x28, (ldo24 & 0x0F) | 0xF0);  // LDO2 = 3.3 V
+          id(axp202).write_byte(0x29, 0x68);                   // LDO3 = 3.3 V, LDO mode
+
+          uint8_t value = *ctl | 0x02 | 0x04 | 0x40;  // never clear DCDC3
+          id(axp202).write_byte(0x12, value & ~0x01);
+          delay(10);
+          id(axp202).write_byte(0x12, value | 0x01);
+          delay(50);
+          ESP_LOGI("axp202", "Power output register after: 0x%02X", id(axp202).read_byte(0x12).value_or(0));
+      - lambda: |-
+          // V2 haptics: AXP202 GPIO0 drives the DRV2605 enable pin (reg 0x90, mode 001 = output high).
+          auto gpio0 = id(axp202).read_byte(0x90).value_or(0);
+          id(axp202).write_byte(0x90, (gpio0 & 0xF8) | 0x01);
+          delay(5);
+
+          // DRV2605 setup for an ERM motor in open loop, internal trigger.
+          id(drv2605).write_byte(0x01, 0x00);  // MODE: out of standby
+          id(drv2605).write_byte(0x02, 0x00);  // RTP input
+          id(drv2605).write_byte(0x03, 0x01);  // library A (ERM)
+          id(drv2605).write_byte(0x04, ${haptic_effect});
+          id(drv2605).write_byte(0x05, 0x00);  // end of sequence
+          for (uint8_t reg : {0x0D, 0x0E, 0x0F, 0x10}) id(drv2605).write_byte(reg, 0x00);
+          id(drv2605).write_byte(0x13, 0x64);  // audio-to-vibe max
+          auto feedback = id(drv2605).read_byte(0x1A);
+          if (!feedback.has_value()) {
+            ESP_LOGE("drv2605", "DRV2605 not responding on I2C 0x5A");
+            return;
+          }
+          id(drv2605).write_byte(0x1A, *feedback & 0x7F);  // ERM mode
+          id(drv2605).write_byte(0x1D, id(drv2605).read_byte(0x1D).value_or(0) | 0x20);  // ERM open loop
+          ESP_LOGI("drv2605", "Haptics ready");
+
+api:
+  encryption:
+    key: !secret watch_api_key
+
+ota:
+  - platform: esphome
+    encryption:
+
+logger:
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+esp32:
+  board: esp32dev
+  flash_size: 16MB
+  framework:
+    type: esp-idf
+    version: recommended
+
+i2c:
+  - id: power_bus
+    sda: GPIO21
+    scl: GPIO22
+  - id: touch_bus
+    sda: GPIO23
+    scl: GPIO32
+    # Touch is unpowered until on_boot enables AXP202 LDO3, so a scan only times out.
+    scan: false
+
+i2c_device:
+  - id: axp202
+    i2c_id: power_bus
+    address: 0x35
+  - id: drv2605
+    i2c_id: power_bus
+    address: 0x5A
+
+spi:
+  - id: tft_bus
+    clk_pin: GPIO18
+    mosi_pin: GPIO19
+
+output:
+  - platform: ledc
+    pin: GPIO25
+    id: backlight_pwm
+
+light:
+  - platform: monochromatic
+    id: lcd_backlight
+    name: LCD Backlight
+    output: backlight_pwm
+    restore_mode: ALWAYS_ON
+    default_transition_length: 0s
+
+font:
+  - file: "gfonts://Roboto"
+    id: ui_title
+    size: 24
+  - file: "gfonts://Roboto"
+    id: ui_body
+    size: 18
+
+globals:
+  - id: wake_ms
+    type: uint32_t
+    initial_value: "0"
+
+script:
+  - id: screen_timeout
+    mode: restart
+    then:
+      - delay: ${screen_timeout}
+      - light.turn_off: lcd_backlight
+
+sensor:
+  - platform: template
+    id: battery_level
+    name: Battery
+    unit_of_measurement: "%"
+    device_class: battery
+    state_class: measurement
+    accuracy_decimals: 0
+    update_interval: 60s
+    lambda: |-
+      // AXP202 fuel gauge; bit 7 set means the reading isn't valid yet.
+      auto pct = id(axp202).read_byte(0xB9);
+      if (!pct.has_value() || (*pct & 0x80)) return NAN;
+      return (float) *pct;
+
+text_sensor:
+  - platform: homeassistant
+    id: switch_1_state
+    entity_id: ${switch_1_entity}
+    internal: true
+    filters:
+      - to_lower
+  - platform: homeassistant
+    id: switch_2_state
+    entity_id: ${switch_2_entity}
+    internal: true
+    filters:
+      - to_lower
+
+display:
+  - platform: ili9xxx
+    id: watch_display
+    spi_id: tft_bus
+    model: ST7789V
+    transform:
+      mirror_x: true
+      mirror_y: true
+      swap_xy: false
+    dimensions:
+      width: 240
+      height: 240
+      offset_width: 0
+      offset_height: 80
+    invert_colors: true
+    # No PSRAM: a 16-bit 240x240 buffer (115 KB) can't be allocated; 8-bit needs 57 KB.
+    color_palette: 8BIT
+    cs_pin: GPIO5
+    dc_pin: GPIO27
+    update_interval: 500ms
+    lambda: |-
+      // Software rotation keeps the working hardware transform/offset; 270 CW = 90 CCW.
+      it.set_rotation(display::DISPLAY_ROTATION_270_DEGREES);
+      auto draw_button = [&](int x, const std::string &state, const char *label) {
+        const bool on = state == "on";
+        const bool known = on || state == "off";
+        it.filled_rectangle(x, 60, 105, 150, on ? Color(0, 135, 95) : Color(76, 52, 62));
+        it.print(x + 52, 105, id(ui_body), Color::WHITE, TextAlign::CENTER, label);
+        it.print(x + 52, 155, id(ui_title), Color::WHITE, TextAlign::CENTER, known ? (on ? "ON" : "OFF") : "...");
+      };
+
+      it.fill(Color(12, 17, 22));
+      it.print(10, 30, id(ui_title), Color::WHITE, TextAlign::CENTER_LEFT, "T-WATCH");
+      const float battery = id(battery_level).state;
+      if (std::isnan(battery)) {
+        it.print(230, 30, id(ui_body), Color(165, 180, 190), TextAlign::CENTER_RIGHT, "--%");
+      } else {
+        it.printf(230, 30, id(ui_body), Color(165, 180, 190), TextAlign::CENTER_RIGHT, "%.0f%%", battery);
+      }
+
+      draw_button(10, id(switch_1_state).state, "${switch_1_label}");
+      draw_button(125, id(switch_2_state).state, "${switch_2_label}");
+
+touchscreen:
+  - platform: ft63x6
+    id: watch_touch
+    display: watch_display
+    i2c_id: touch_bus
+    address: 0x38
+    interrupt_pin: GPIO38
+    threshold: 200
+    calibration:
+      x_min: 0
+      x_max: 240
+      y_min: 0
+      y_max: 240
+    on_touch:
+      - if:
+          condition:
+            light.is_off: lcd_backlight
+          then:
+            - lambda: "id(wake_ms) = millis();"
+            - light.turn_on: lcd_backlight
+      - script.execute: screen_timeout
+
+binary_sensor:
+  # Touch uses unrotated panel coordinates: x = UI y, y = 239 - UI x.
+  - platform: touchscreen
+    id: switch_1_button
+    name: Switch 1 Button
+    x_min: 60
+    x_max: 210
+    y_min: 124
+    y_max: 229
+    on_click:
+      min_length: 10ms
+      max_length: 500ms
+      then:
+        - if:
+            # Ignore the tap that woke the screen.
+            condition:
+              lambda: "return millis() - id(wake_ms) > 1000;"
+            then:
+              - lambda: "id(drv2605).write_byte(0x0C, 0x01);"
+              - homeassistant.action:
+                  action: switch.toggle
+                  data:
+                    entity_id: ${switch_1_entity}
+  - platform: touchscreen
+    id: switch_2_button
+    name: Switch 2 Button
+    x_min: 60
+    x_max: 210
+    y_min: 9
+    y_max: 114
+    on_click:
+      min_length: 10ms
+      max_length: 500ms
+      then:
+        - if:
+            condition:
+              lambda: "return millis() - id(wake_ms) > 1000;"
+            then:
+              - lambda: "id(drv2605).write_byte(0x0C, 0x01);"
+              - homeassistant.action:
+                  action: switch.toggle
+                  data:
+                    entity_id: ${switch_2_entity}
