@@ -30,6 +30,8 @@ esphome:
           auto ldo24 = id(axp202).read_byte(0x28).value_or(0);
           id(axp202).write_byte(0x28, (ldo24 & 0x0F) | 0xF0);  // LDO2 = 3.3 V
           id(axp202).write_byte(0x29, 0x68);                   // LDO3 = 3.3 V, LDO mode
+          // Battery voltage + current ADCs; the fuel gauge and voltage fallback both need them.
+          id(axp202).write_byte(0x82, id(axp202).read_byte(0x82).value_or(0) | 0xC0);
 
           uint8_t value = *ctl | 0x02 | 0x04 | 0x40;  // never clear DCDC3
           id(axp202).write_byte(0x12, value & ~0x01);
@@ -129,6 +131,9 @@ globals:
   - id: wake_ms
     type: uint32_t
     initial_value: "0"
+  - id: battery_estimated
+    type: bool
+    initial_value: "false"
 
 script:
   - id: screen_timeout
@@ -147,10 +152,30 @@ sensor:
     accuracy_decimals: 0
     update_interval: 60s
     lambda: |-
-      // AXP202 fuel gauge; bit 7 set means the reading isn't valid yet.
+      // AXP202 fuel gauge; bit 7 set or >100 (0x7F on battery) means it isn't calibrated.
       auto pct = id(axp202).read_byte(0xB9);
-      if (!pct.has_value() || (*pct & 0x80)) return NAN;
-      return (float) *pct;
+      id(battery_estimated) = false;
+      if (pct.has_value() && !(*pct & 0x80) && *pct <= 100) return (float) *pct;
+      id(battery_estimated) = true;
+
+      // Fall back to estimating from battery voltage (12-bit ADC, 1.1 mV/step).
+      auto hi = id(axp202).read_byte(0x78);
+      auto lo = id(axp202).read_byte(0x79);
+      if (!hi.has_value() || !lo.has_value()) return NAN;
+      const float mv = ((*hi << 4) | (*lo & 0x0F)) * 1.1f;
+      ESP_LOGD("battery", "Gauge 0x%02X invalid, using %.0f mV", pct.value_or(0), mv);
+      // Typical LiPo resting curve.
+      static const float curve[][2] = {
+          {3300, 0}, {3600, 10}, {3700, 25}, {3750, 40}, {3800, 50},
+          {3850, 60}, {3950, 75}, {4050, 87}, {4150, 97}, {4200, 100}};
+      if (mv <= curve[0][0]) return 0.0f;
+      for (size_t i = 1; i < sizeof(curve) / sizeof(curve[0]); i++) {
+        if (mv <= curve[i][0]) {
+          const float t = (mv - curve[i - 1][0]) / (curve[i][0] - curve[i - 1][0]);
+          return roundf(curve[i - 1][1] + t * (curve[i][1] - curve[i - 1][1]));
+        }
+      }
+      return 100.0f;
 
 text_sensor:
   - platform: homeassistant
@@ -208,7 +233,7 @@ display:
       if (std::isnan(battery)) {
         it.print(230, 30, id(ui_body), Color(165, 180, 190), TextAlign::CENTER_RIGHT, "--%");
       } else {
-        it.printf(230, 30, id(ui_body), Color(165, 180, 190), TextAlign::CENTER_RIGHT, "%.0f%%", battery);
+        it.printf(230, 30, id(ui_body), Color(165, 180, 190), TextAlign::CENTER_RIGHT, "%.0f%%%s", battery, id(battery_estimated) ? "*" : "");
       }
 
       draw_button(10, id(switch_1_state).state, {${switch_1_label}});
