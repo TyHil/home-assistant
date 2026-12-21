@@ -1,0 +1,10 @@
+substitutions:
+  name: "plug-04"
+  friendly_name: "Paper Lamp"
+
+packages:
+  plug: !include common/smart-plug-c5.yaml
+
+api:
+  encryption:
+    key: !secret plug_04_api_key

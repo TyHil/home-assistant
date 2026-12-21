@@ -1,0 +1,10 @@
+substitutions:
+  name: "plug-03"
+  friendly_name: "Interrogation Lamp"
+
+packages:
+  plug: !include common/smart-plug-c5.yaml
+
+api:
+  encryption:
+    key: !secret plug_03_api_key
